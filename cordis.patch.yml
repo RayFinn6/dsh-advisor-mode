@@ -1,0 +1,12 @@
+- insert:
+    - id: advisor-mode
+      name: 'dsh-advisor-mode'
+      config:
+        provider: ''
+        model: ''
+        reasoningEffort: ''
+        mode: on-demand
+        reviewEverySteps: 10
+        maxOutputTokens: 32768
+        timeoutMs: 300000
+        maxSnapshotChars: 3000000

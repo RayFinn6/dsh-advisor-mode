@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Advisor mode",
+    "description": "Adds a read-only second-model advisor to the composer model menu. Use the Advisor row to choose a model, reasoning effort, context budget, and either on-demand advisor() calls or proactive reviews every N steps and before delivery. Selections persist per session and can be saved as the default for new sessions. Reviews send a bounded snapshot to the selected configured provider; truncation and failures are reported. Disabling the advisor stops new review requests."
+  }
+}
