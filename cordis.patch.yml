@@ -7,6 +7,18 @@
         reasoningEffort: ''
         mode: on-demand
         reviewEverySteps: 10
-        maxOutputTokens: 32768
+        maxOutputTokens: 8192
         timeoutMs: 300000
-        maxSnapshotChars: 3000000
+        attemptTimeoutMs: 90000
+        maxAttempts: 2
+        retrySnapshotScale: 0.5
+        maxSnapshotChars: 60000
+        hardMaxSnapshotChars: 250000
+        maxMessageChars: 12000
+        maxAdviceChars: 40000
+        maxThinkingChars: 50000
+        redactSnapshots: true
+        archivePreview: true
+        archivePreviewChars: 30000
+        archiveRetentionPerSession: 20
+        finalFailurePolicy: warn

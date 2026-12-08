@@ -34,7 +34,7 @@ window.__ModuleLoader__.load({
 
     const NS = 'advisor-mode'
     const ROUTE = 'api/advisor-mode'
-    const EMPTY_CATALOG = { groups: [] }
+    const EMPTY_CATALOG = { groups: [], status: 'idle' }
 
     const en = {
       'row.label': 'Advisor',
@@ -59,6 +59,7 @@ window.__ModuleLoader__.load({
       'home.notice': 'Home selections become the default for new sessions.',
       'mode.onDemand': 'On demand',
       'mode.proactive': 'Proactive review',
+      'mode.hybrid': 'Manual + periodic + final',
       'action.save': 'Save',
       'action.saveDefault': 'Save as default for new sessions',
       'action.reset': 'Restore defaults',
@@ -72,6 +73,13 @@ window.__ModuleLoader__.load({
       'notice.default': 'Saved as the default for new sessions.',
       'state.unsaved': 'Unsaved changes',
       'status.error': 'Advisor review failed.',
+      'status.incomplete': 'Advisor review is incomplete.',
+      'status.success': 'Automatic advisor review completed.',
+      'status.noConcerns': 'Automatic advisor review found no concerns.',
+      'status.running': 'Automatic advisor review is running.',
+      'status.cancelled': 'Advisor review was cancelled.',
+      'limits.title': 'Effective review limits',
+      'limits.summary': 'Snapshot {snapshot} chars · message {message} chars · attempt {attempt} s · total {total} s',
       'catalog.loading': 'Loading the current model catalog…',
       'catalog.empty': 'No advisor models are available in the current catalog.',
       'catalog.providerFailure': '{name}: {message}',
@@ -86,6 +94,17 @@ window.__ModuleLoader__.load({
       'tool.inProgress': 'In progress',
       'tool.error': 'Failed',
       'tool.stopped': 'Stopped',
+      'tool.incomplete': 'Incomplete',
+      'tool.reviewId': 'Review',
+      'tool.attempt': 'Attempt',
+      'tool.phase': 'Phase',
+      'tool.elapsed': 'Elapsed',
+      'tool.verdict': 'Verdict',
+      'tool.diagnostics': 'Diagnostics',
+      'tool.truncated': 'Output was truncated; the available partial conclusion is shown.',
+      'tool.cancel': 'Cancel review',
+      'tool.retrySmaller': 'Retry with smaller context',
+      'tool.actionFailed': 'Review action failed.',
       'tool.waiting': 'Waiting for advisor output…',
       'tool.thinking': 'Thinking process',
       'tool.conclusion': 'Advisor conclusion',
@@ -111,6 +130,9 @@ window.__ModuleLoader__.load({
       'details.yes': 'yes',
       'details.no': 'no',
       'details.previewNote': 'Preview shows the first {shown} of {chars} characters.',
+      'details.metadataOnly': 'This archive contains metadata only; snapshot preview is disabled.',
+      'details.redactions': 'Redactions',
+      'details.attempts': 'Attempts',
     }
 
     const zh = {
@@ -136,6 +158,7 @@ window.__ModuleLoader__.load({
       'home.notice': '首页选择会保存为新会话默认',
       'mode.onDemand': '按需咨询',
       'mode.proactive': '定期审阅',
+      'mode.hybrid': '手动 + 定期 + 交付前',
       'action.save': '保存',
       'action.saveDefault': '保存为新会话默认',
       'action.reset': '恢复默认',
@@ -149,6 +172,13 @@ window.__ModuleLoader__.load({
       'notice.default': '已保存为新会话默认。',
       'state.unsaved': '有未保存的更改',
       'status.error': '顾问审阅失败。',
+      'status.incomplete': '顾问审阅不完整。',
+      'status.success': '自动顾问审阅已完成。',
+      'status.noConcerns': '自动顾问审阅未发现问题。',
+      'status.running': '自动顾问审阅正在进行。',
+      'status.cancelled': '顾问审阅已取消。',
+      'limits.title': '实际审阅限制',
+      'limits.summary': '快照 {snapshot} 字符 · 单条消息 {message} 字符 · 单次尝试 {attempt} 秒 · 总计 {total} 秒',
       'catalog.loading': '正在加载当前模型目录…',
       'catalog.empty': '当前模型目录中没有可用的顾问模型。',
       'catalog.providerFailure': '{name}：{message}',
@@ -163,6 +193,17 @@ window.__ModuleLoader__.load({
       'tool.inProgress': '进行中',
       'tool.error': '失败',
       'tool.stopped': '已停止',
+      'tool.incomplete': '不完整',
+      'tool.reviewId': '审阅',
+      'tool.attempt': '尝试',
+      'tool.phase': '阶段',
+      'tool.elapsed': '耗时',
+      'tool.verdict': '结论',
+      'tool.diagnostics': '诊断',
+      'tool.truncated': '输出已截断，当前显示保留的部分结论。',
+      'tool.cancel': '取消审阅',
+      'tool.retrySmaller': '缩小上下文重试',
+      'tool.actionFailed': '审阅操作失败。',
       'tool.waiting': '等待顾问输出…',
       'tool.thinking': '思考过程',
       'tool.conclusion': '顾问结论',
@@ -188,6 +229,9 @@ window.__ModuleLoader__.load({
       'details.yes': '是',
       'details.no': '否',
       'details.previewNote': '预览仅显示前 {shown} 字符,完整快照共 {chars} 字符。',
+      'details.metadataOnly': '此归档仅包含元数据，快照预览已停用。',
+      'details.redactions': '脱敏数量',
+      'details.attempts': '尝试次数',
     }
 
     const STYLES = `
@@ -288,7 +332,10 @@ window.__ModuleLoader__.load({
       .dsh-am-status{display:grid;gap:3px;padding:8px 10px;
         border-radius:var(--dsw-radius-control,6px);background:var(--dsw-alias-bg-layer-2);
         color:var(--dsw-alias-label-secondary)}
-      .dsh-am-status[data-state="error"]{color:var(--dsw-alias-state-error-primary)}
+      .dsh-am-status[data-state="error"],.dsh-am-status[data-state="incomplete"]{color:var(--dsw-alias-state-error-primary)}
+      .dsh-am-status[data-state="success"]{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary))}
+      .dsh-am-limits{display:grid;gap:3px;padding-top:6px;border-top:1px solid var(--dsw-alias-border-l1);
+        color:var(--dsw-alias-label-secondary)}
       .dsh-am-catalog-error{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px}
       .dsh-am-backdrop{position:fixed;inset:0;z-index:1100;display:flex;align-items:center;justify-content:center;
         box-sizing:border-box;padding:24px;background:var(--dsw-alias-bg-mask-1)}
@@ -322,6 +369,13 @@ window.__ModuleLoader__.load({
         line-height:calc(24px + var(--dsh-content-font-delta,0px))}
       .dsh-am-t-card[data-state="error"] .dsh-am-t-summary{color:var(--dsw-alias-state-error-primary)}
       .dsh-am-t-card[data-state="stopped"] .dsh-am-t-summary{color:var(--dsw-alias-state-warn-label)}
+      .dsh-am-t-review{display:grid;gap:4px;margin:4px 0 4px 4px;padding:8px 12px;
+        border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-control,6px);
+        color:var(--dsw-alias-label-secondary);font-size:var(--dsh-content-font-size-secondary,13px)}
+      .dsh-am-t-reviewMeta{display:flex;flex-wrap:wrap;gap:4px 14px;margin:0}
+      .dsh-am-t-reviewLabel{color:var(--dsw-alias-label-caption)}
+      .dsh-am-t-diagnostics{margin:0;padding-left:20px;overflow-wrap:anywhere}
+      .dsh-am-t-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
       .dsh-am-t-dot{flex:none;width:6px;height:6px;border-radius:50%;
         background:var(--dsw-alias-state-business-primary);animation:dsh-am-pulse 1.2s ease-in-out infinite}
       @keyframes dsh-am-pulse{0%,100%{opacity:.35}50%{opacity:1}}
@@ -493,7 +547,7 @@ window.__ModuleLoader__.load({
         provider: typeof source.provider === 'string' ? source.provider : '',
         model: typeof source.model === 'string' ? source.model : '',
         reasoningEffort: typeof source.reasoningEffort === 'string' ? source.reasoningEffort : '',
-        mode: source.mode === 'proactive' ? 'proactive' : 'on-demand',
+        mode: source.mode === 'proactive' || source.mode === 'hybrid' ? source.mode : 'on-demand',
         reviewEverySteps: Number.isSafeInteger(source.reviewEverySteps) && source.reviewEverySteps > 0
           ? source.reviewEverySteps
           : 1,
@@ -505,6 +559,23 @@ window.__ModuleLoader__.load({
       if (value >= 1000000 && value % 1000000 === 0) return `${value / 1000000}M`
       if (value >= 1000) return `${Math.round(value / 1000)}K`
       return String(value)
+    }
+
+    function formatDuration(value) {
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return ''
+      if (value < 1000) return `${Math.round(value)} ms`
+      return `${(value / 1000).toFixed(value < 10000 ? 1 : 0)} s`
+    }
+
+    function diagnosticText(diagnostic) {
+      if (typeof diagnostic === 'string') return diagnostic
+      if (!isObject(diagnostic)) return String(diagnostic ?? '')
+      const parts = []
+      if (typeof diagnostic.phase === 'string') parts.push(diagnostic.phase)
+      if (Number.isSafeInteger(diagnostic.attempt)) parts.push(`#${diagnostic.attempt}`)
+      if (typeof diagnostic.durationMs === 'number') parts.push(formatDuration(diagnostic.durationMs))
+      if (typeof diagnostic.detail === 'string') parts.push(diagnostic.detail)
+      return parts.join(' · ')
     }
 
     function modelValue(provider, model) {
@@ -753,21 +824,44 @@ window.__ModuleLoader__.load({
       })
     }
 
-    function StatusView({ status, t }) {
-      /* The settings dialog is save-and-close: review progress and success
-         belong to the transcript row. Only a failure warrants attention here. */
-      if (!isObject(status) || status.state !== 'error') return null
-      const lines = [t('status.error')]
-      if (typeof status.text === 'string' && status.text.trim() !== '') lines.push(status.text)
+    function StatusView({ status, effectiveLimits, t }) {
+      const hasStatus = isObject(status) && ['running', 'error', 'incomplete', 'success', 'cancelled'].includes(status.state)
+      const limits = isObject(effectiveLimits) ? effectiveLimits : null
+      if (!hasStatus && limits === null) return null
+      const state = hasStatus ? status.state : 'idle'
+      const lines = []
+      if (hasStatus) {
+        lines.push(state === 'success' && status.noConcerns === true
+          ? t('status.noConcerns') : t(`status.${state}`))
+        /* Success stays a summary; failures and incomplete reviews retain their
+           actionable detail without injecting a successful review's advice. */
+        if (state === 'error' || state === 'incomplete') {
+          const detail = typeof status.text === 'string' && status.text.trim() !== ''
+            ? status.text : status.partialText
+          if (typeof detail === 'string' && detail.trim() !== '') lines.push(detail)
+          if (typeof status.verdict === 'string' && status.verdict.trim() !== '') lines.push(status.verdict)
+        }
+      }
+      const children = lines.map((line, index) => h('p', {
+        key: `status-${index}`,
+        className: state === 'error' || state === 'incomplete' ? 'dsh-am-error' : 'dsh-am-note',
+      }, line))
+      if (limits !== null) {
+        children.push(h('div', { key: 'limits', className: 'dsh-am-limits' },
+          h('p', { className: 'dsh-am-meta' }, t('limits.title')),
+          h('p', { className: 'dsh-am-meta' }, t('limits.summary', {
+            snapshot: limits.maxSnapshotChars ?? '—',
+            message: limits.maxMessageChars ?? '—',
+            attempt: Math.round((limits.attemptTimeoutMs ?? 0) / 1000),
+            total: Math.round((limits.timeoutMs ?? 0) / 1000),
+          }))))
+      }
       return h('div', {
         className: 'dsh-am-status',
-        'data-state': 'error',
-        role: 'alert',
-        'aria-live': 'assertive',
-      }, lines.map((line, index) => h('p', {
-        key: index,
-        className: 'dsh-am-error',
-      }, line)))
+        'data-state': state,
+        role: state === 'error' || state === 'incomplete' ? 'alert' : 'status',
+        'aria-live': state === 'error' || state === 'incomplete' ? 'assertive' : 'polite',
+      }, children)
     }
 
     function AdvisorGlyph() {
@@ -880,7 +974,7 @@ window.__ModuleLoader__.load({
 
     /* Transparency panel: the archived advisor request — route, prompts, and
        the bounded snapshot the advisor actually received. */
-    function DetailsPanel({ sessionId, callId, t }) {
+    function DetailsPanel({ sessionId, callId, reviewId, t }) {
       const [request, setRequest] = React.useState(undefined)
       const [failure, setFailure] = React.useState('')
       React.useEffect(() => {
@@ -900,19 +994,23 @@ window.__ModuleLoader__.load({
           }
         })
         return () => { active = false }
-      }, [sessionId, callId])
+      }, [sessionId, callId, reviewId])
       if (request === undefined) return h('p', { className: 'dsh-am-note dsh-am-t-stats', role: 'status' }, t('details.loading'))
       if (request === null) return h('p', { className: 'dsh-am-note dsh-am-t-stats' },
         failure !== '' ? `${t('details.fetchFailed')} ${failure}` : t('details.none'))
       const snap = isObject(request.snapshot) ? request.snapshot : {}
+      const hasPreview = typeof snap.preview === 'string'
+      const redactions = typeof request.redactions === 'number' ? request.redactions : snap.redactions
       const meta = [
         [t('details.model'), `${request.provider ?? ''} / ${request.model ?? ''}`],
         [t('details.effort'), request.reasoningEffort || t('effort.default')],
         [t('details.budget'), String(request.maxTokens ?? '')],
         [t('details.kind'), request.kind === 'on-demand' ? t('mode.onDemand')
           : request.kind === 'progress' ? t('details.kindProgress') : t('details.kindFinal')],
+        ...typeof request.attempts === 'number' ? [[t('details.attempts'), String(request.attempts)]] : [],
+        ...typeof redactions === 'number' ? [[t('details.redactions'), String(redactions)]] : [],
         ...typeof request.usageIn === 'number' ? [[t('details.usage'), `${request.usageIn} / ${request.usageOut ?? '?'}`]] : [],
-        ...typeof request.durationMs === 'number' ? [[t('details.duration'), `${request.durationMs} ms`]] : [],
+        ...typeof request.durationMs === 'number' ? [[t('details.duration'), formatDuration(request.durationMs)]] : [],
       ]
       return h('div', { className: 'dsh-am-t-ioCard dsh-am-t-details' },
         h('div', { className: 'dsh-am-t-meta' }, meta.map(([label, value], index) => h(React.Fragment, { key: index },
@@ -930,10 +1028,12 @@ window.__ModuleLoader__.load({
           images: snap.images ?? 0,
           truncated: t(snap.truncated === true ? 'details.yes' : 'details.no'),
         })),
-        snap.previewTruncated === true ? h('p', { className: 'dsh-am-note dsh-am-t-stats' }, t('details.previewNote', {
-          shown: (snap.preview ?? '').length, chars: snap.chars ?? 0,
+        hasPreview && snap.previewTruncated === true ? h('p', { className: 'dsh-am-note dsh-am-t-stats' }, t('details.previewNote', {
+          shown: snap.preview.length, chars: snap.chars ?? 0,
         })) : null,
-        h('pre', { className: 'dsh-am-t-ioText dsh-am-t-snapshot' }, snap.preview ?? ''))
+        hasPreview
+          ? h('pre', { className: 'dsh-am-t-ioText dsh-am-t-snapshot' }, snap.preview)
+          : h('p', { className: 'dsh-am-note dsh-am-t-stats' }, t('details.metadataOnly')))
     }
 
     function AdvisorToolRow(props) {
@@ -947,40 +1047,90 @@ window.__ModuleLoader__.load({
         : (Array.isArray(result.content) ? result.content : [])
           .map(block => block?.type === 'text' ? block.text : '')
           .filter(text => typeof text === 'string' && text !== '').join('\n').trim()
-      const failed = result?.isError === true
-      const stopped = !failed && (result?.meta?.stopped === true || result?.error?.code === 'interrupted')
-      const running = phase !== 'result'
-      /* While running, the expanded body streams the advisor's live output
-         from the plugin's running status; without it the row looks stuck. */
+      const originalFailed = result?.isError === true
+      const originalStopped = !originalFailed && (result?.meta?.stopped === true || result?.error?.code === 'interrupted')
+      const originalRunning = phase !== 'result'
+      /* Live status belongs to this exact call. A retry keeps the same tool row
+         but supersedes the durable tool result with the new review's status. */
       const [live, setLive] = React.useState(null)
       const [detailsOpen, setDetailsOpen] = React.useState(false)
       const [thinkingOpen, setThinkingOpen] = React.useState(true)
       const [copied, setCopied] = React.useState(false)
+      const [actionBusy, setActionBusy] = React.useState(null)
+      const [actionFailure, setActionFailure] = React.useState('')
+      const [retryVersion, setRetryVersion] = React.useState(0)
+      const [now, setNow] = React.useState(Date.now())
       const copyTimer = React.useRef(null)
+      const reviewRunning = live?.state === 'running'
+      const running = originalRunning || reviewRunning
       React.useEffect(() => () => {
         if (copyTimer.current !== null) clearTimeout(copyTimer.current)
       }, [])
       React.useEffect(() => {
-        if (!running || !expanded || typeof props.sessionId !== 'string') return undefined
+        if (typeof props.sessionId !== 'string' || typeof props.callId !== 'string') return undefined
+        /* Settled rows fetch once when opened; only a running review polls. */
+        if (!running && !expanded && live === null) return undefined
         let active = true
         const tick = async () => {
-          const stateResult = await callHost('POST', 'state', { sessionId: props.sessionId })
+          const statusResult = await callHost('POST', 'status', { sessionId: props.sessionId, callId: props.callId })
           if (!active) return
-          const status = stateResult?.ok === true && isObject(stateResult.status) ? stateResult.status : null
-          setLive(status !== null && status.state === 'running' ? status : null)
+          setNow(Date.now())
+          if (statusResult?.ok === true && isObject(statusResult.status)) setLive(statusResult.status)
         }
         void tick()
-        const timer = setInterval(tick, 600)
+        if (!running) return () => { active = false }
+        const timer = setInterval(tick, 1000)
         return () => { active = false; clearInterval(timer) }
-      }, [running, expanded, props.sessionId])
-      const liveThinking = running && typeof live?.thinking === 'string' ? live.thinking : ''
-      const liveText = running && typeof live?.text === 'string' ? live.text : ''
+      }, [originalRunning, running, expanded, live === null, props.sessionId, props.callId, retryVersion])
+
+      const runReviewAction = async action => {
+        if (actionBusy !== null || typeof props.sessionId !== 'string' || typeof props.callId !== 'string') return
+        setActionBusy(action)
+        setActionFailure('')
+        const actionResult = action === 'cancel'
+          ? await callHost('POST', 'cancel', { sessionId: props.sessionId, callId: props.callId })
+          : await callHost('POST', 'retry', { sessionId: props.sessionId, callId: props.callId })
+        if (actionResult?.ok !== true) {
+          setActionFailure(errorDetail(actionResult?.error) || errorDetail(actionResult?.message) || t('error.generic'))
+          setActionBusy(null)
+          return
+        }
+        const nextStatus = isObject(actionResult.status) ? actionResult.status : null
+        if (action === 'retry') {
+          setRetryVersion(value => value + 1)
+          setDetailsOpen(false)
+          setLive(nextStatus ?? {
+            callId: props.callId,
+            kind: live?.kind,
+            attempt: Number.isSafeInteger(live?.attempt) ? live.attempt + 1 : 1,
+            state: 'running',
+            phase: 'queued',
+            text: '',
+            thinking: '',
+            time: Date.now(),
+          })
+        } else {
+          setLive(nextStatus ?? { ...live, state: 'cancelled', phase: 'cancelled', durationMs: Date.now() - (live?.time ?? Date.now()) })
+        }
+        setNow(Date.now())
+        setActionBusy(null)
+      }
+
+      const useLive = live !== null && (originalRunning || reviewRunning || retryVersion > 0)
+      const failed = useLive ? live.state === 'error' : originalFailed
+      const incomplete = useLive && live.state === 'incomplete'
+      const stopped = useLive ? live.state === 'cancelled' : originalStopped
+      const liveText = useLive && typeof live.text === 'string' ? live.text : ''
+      const partialText = useLive && typeof live.partialText === 'string' ? live.partialText : ''
+      const originalBody = output !== '' ? output : originalFailed ? (errorDetail(result?.error) || t('tool.error')) : ''
       /* A failure without text blocks still gets an expandable reason. */
-      const body = output !== '' ? output : failed ? (errorDetail(result?.error) || t('tool.error')) : ''
-      /* Settled rows keep both halves: reasoning rides durable result meta. */
-      const thinkingText = running ? liveThinking
-        : typeof result?.meta?.thinking === 'string' ? result.meta.thinking.trim() : ''
-      const conclusionText = running ? liveText : body
+      const body = useLive ? (liveText !== '' ? liveText : partialText) : originalBody
+      /* Settled rows keep both halves: reasoning rides durable result meta until
+         a retry replaces it with the new review's streamed reasoning. */
+      const thinkingText = useLive
+        ? (typeof live.thinking === 'string' ? live.thinking : '')
+        : originalRunning ? '' : typeof result?.meta?.thinking === 'string' ? result.meta.thinking.trim() : ''
+      const conclusionText = body
       const copyConclusion = () => {
         if (typeof navigator === 'undefined' || navigator.clipboard === undefined) return
         navigator.clipboard.writeText(conclusionText).then(() => {
@@ -989,11 +1139,22 @@ window.__ModuleLoader__.load({
           copyTimer.current = setTimeout(() => { setCopied(false) }, 1500)
         }).catch(() => {})
       }
-      /* A settled success stays quiet: the title alone is the receipt. Only a
-         pending, failed, or stopped call adds a verdict. */
-      const summary = running ? t('tool.inProgress') : failed ? t('tool.error') : stopped ? t('tool.stopped') : ''
-      const state = failed ? 'error' : stopped ? 'stopped' : running ? 'running' : 'success'
-      const expandable = running || body !== ''
+      const summary = running ? t('tool.inProgress')
+        : failed ? t('tool.error') : incomplete ? t('tool.incomplete') : stopped ? t('tool.stopped') : ''
+      const state = failed || incomplete ? 'error' : stopped ? 'stopped' : running ? 'running' : 'success'
+      const expandable = running || !originalRunning || body !== '' || live !== null
+      const elapsed = live === null ? null
+        : reviewRunning && typeof live.time === 'number' ? Math.max(0, now - live.time)
+          : typeof live.durationMs === 'number' ? live.durationMs
+            : typeof live.queueMs === 'number' ? live.queueMs : null
+      const elapsedText = formatDuration(elapsed)
+      const diagnostics = live !== null && Array.isArray(live.diagnostics) ? live.diagnostics : []
+      const reviewMeta = live === null ? [] : [
+        ...live.reviewId !== undefined && live.reviewId !== null ? [[t('tool.reviewId'), String(live.reviewId)]] : [],
+        ...Number.isSafeInteger(live.attempt) ? [[t('tool.attempt'), String(live.attempt)]] : [],
+        ...typeof live.phase === 'string' && live.phase !== '' ? [[t('tool.phase'), live.phase]] : [],
+        ...elapsedText !== '' ? [[t('tool.elapsed'), elapsedText]] : [],
+      ]
       /* The transcript row must style itself: AdvisorOptions (the only other
          STYLES carrier) mounts only while the model menu or dialog is open. */
       return h('div', { className: 'dsh-am-t-card', 'data-state': state },
@@ -1015,15 +1176,25 @@ window.__ModuleLoader__.load({
             summary)) : null),
         running ? h('span', { className: 'dsh-am-t-visuallyHidden', role: 'status' }, t('tool.inProgress')) : null,
         expanded && expandable ? h('div', { className: 'dsh-am-t-bodyWrap' },
+          live !== null ? h('div', { className: 'dsh-am-t-review', role: 'status', 'aria-live': 'polite' },
+            reviewMeta.length > 0 ? h('p', { className: 'dsh-am-t-reviewMeta' }, reviewMeta.map(([label, value], index) =>
+              h('span', { key: index }, h('span', { className: 'dsh-am-t-reviewLabel' }, `${label}: `), value))) : null,
+            typeof live.verdict === 'string' && live.verdict !== ''
+              ? h('p', { className: 'dsh-am-note' }, h('span', { className: 'dsh-am-t-reviewLabel' }, `${t('tool.verdict')}: `), live.verdict) : null,
+            diagnostics.length > 0 ? h(React.Fragment, null,
+              h('p', { className: 'dsh-am-note' }, t('tool.diagnostics')),
+              h('ul', { className: 'dsh-am-t-diagnostics' }, diagnostics.map((diagnostic, index) =>
+                h('li', { key: index }, diagnosticText(diagnostic))))) : null) : null,
           h('div', { className: 'dsh-am-t-ioCard' },
             h('div', { className: 'dsh-am-t-cardHead' },
               h('p', { className: 'dsh-am-t-section' }, t('tool.conclusion')),
               conclusionText !== '' ? h('button', {
                 type: 'button', className: 'dsh-am-t-copy', onClick: copyConclusion,
               }, copied ? t('tool.copied') : t('tool.copy')) : null),
-            h('div', { id: outputId, className: 'dsh-am-md', 'data-error': failed ? 'true' : undefined },
+            h('div', { id: outputId, className: 'dsh-am-md', 'data-error': failed || incomplete ? 'true' : undefined },
               conclusionText !== '' ? renderMarkdown(conclusionText)
                 : h('p', { className: 'dsh-am-md-p' }, running ? t('tool.waiting') : ''))),
+          useLive && live.truncated === true ? h('p', { className: 'dsh-am-note dsh-am-t-stats' }, t('tool.truncated')) : null,
           thinkingText !== '' || running ? h(React.Fragment, null,
             h('button', {
               type: 'button', className: 'dsh-am-t-thinkToggle',
@@ -1033,20 +1204,71 @@ window.__ModuleLoader__.load({
               h('div', { className: 'dsh-am-md dsh-am-md-thinking' },
                 thinkingText !== '' ? renderMarkdown(thinkingText)
                   : h('p', { className: 'dsh-am-md-p' }, t('tool.waiting')))) : null) : null,
-          !running ? h('div', { className: 'dsh-am-t-footer' },
-            typeof props.inspect === 'function' ? h('button', {
+          live !== null || !originalRunning ? h('div', { className: 'dsh-am-t-footer' },
+            h('div', { className: 'dsh-am-t-actions' },
+              reviewRunning ? h('button', {
+                type: 'button', className: 'dsh-am-button', 'data-compact': 'true',
+                disabled: actionBusy !== null, onClick: () => { void runReviewAction('cancel') },
+              }, actionBusy === 'cancel' ? '…' : t('tool.cancel')) : null,
+              live !== null && !running ? h('button', {
+                type: 'button', className: 'dsh-am-button', 'data-compact': 'true',
+                disabled: actionBusy !== null, onClick: () => { void runReviewAction('retry') },
+              }, actionBusy === 'retry' ? '…' : t('tool.retrySmaller')) : null),
+            !running && typeof props.inspect === 'function' ? h('button', {
               type: 'button', className: 'dsh-am-t-inspect', onClick: props.inspect,
             }, t('tool.inspect')) : null,
-            h('button', {
+            !running ? h('button', {
               type: 'button', className: 'dsh-am-t-detailsToggle',
               'aria-expanded': detailsOpen, onClick: () => { setDetailsOpen(value => !value) },
-            }, t('tool.details'))) : null,
-          !running && detailsOpen ? h(DetailsPanel, { sessionId: props.sessionId, callId: props.callId, t }) : null) : null)
+            }, t('tool.details')) : null) : null,
+          actionFailure !== '' ? h('p', { className: 'dsh-am-error dsh-am-t-stats', role: 'alert' },
+            `${t('tool.actionFailed')} ${actionFailure}`) : null,
+          !running && detailsOpen ? h(DetailsPanel, {
+            sessionId: props.sessionId, callId: props.callId, reviewId: live?.reviewId, t,
+          }) : null) : null)
+    }
+
+    /**
+     * Resolve one session's model directory. The resolver answers only for a
+     * session the Client already knows, so a session that arrives later is
+     * retried instead of failing the whole catalog.
+     */
+    function useSessionDirectory(directories, sessionId) {
+      const [directory, setDirectory] = React.useState(null)
+      React.useEffect(() => {
+        if (directories === null || directories === undefined || sessionId === null || sessionId === undefined) {
+          setDirectory(null)
+          return undefined
+        }
+        let active = true
+        let timer = null
+        let attempts = 0
+        const resolve = () => {
+          let next = null
+          try {
+            next = directories.directoryFor(sessionId)
+          } catch {
+            next = null
+          }
+          if (!active) return
+          setDirectory(next)
+          if (next === null && attempts < 20) {
+            attempts += 1
+            timer = setTimeout(resolve, 500)
+          }
+        }
+        resolve()
+        return () => {
+          active = false
+          if (timer !== null) clearTimeout(timer)
+        }
+      }, [directories, sessionId])
+      return directory
     }
 
     function AdvisorOptions({
       sessionId,
-      directory,
+      directories,
       locked,
       reportFailure,
       dismiss,
@@ -1058,6 +1280,7 @@ window.__ModuleLoader__.load({
       onRequestClose,
     }) {
       const t = typeof ownerT === 'function' ? ownerT : fallbackT
+      const directory = useSessionDirectory(directories, sessionId)
       const idBase = React.useId()
       const [localExpanded, setLocalExpanded] = React.useState(false)
       const expanded = forceExpanded || localExpanded
@@ -1179,7 +1402,8 @@ window.__ModuleLoader__.load({
 
         try {
           if (!directory || typeof directory.load !== 'function') {
-            setCatalogFailure({ code: 'catalog', detail: '' })
+            /* No directory yet: the catalog is still loading, not broken. */
+            setCatalogFailure(null)
           } else {
             const loading = directory.load()
             if (loading && typeof loading.then === 'function') {
@@ -1402,6 +1626,7 @@ window.__ModuleLoader__.load({
       const modeOptions = [
         { value: 'on-demand', label: t('mode.onDemand') },
         { value: 'proactive', label: t('mode.proactive') },
+        { value: 'hybrid', label: t('mode.hybrid') },
       ]
 
       return h('div', { className: 'dsh-am-root', 'data-advisor-mode': 'true' },
@@ -1496,7 +1721,7 @@ window.__ModuleLoader__.load({
             onChange: value => { updateDraft({ mode: value }) },
           }),
 
-          hasAdvisor && selection.mode === 'proactive' ? h(React.Fragment, null,
+          hasAdvisor && (selection.mode === 'proactive' || selection.mode === 'hybrid') ? h(React.Fragment, null,
             h('label', { className: 'dsh-am-field-label', htmlFor: stepsId }, t('field.reviewEvery')),
             h(StepCount, {
               id: stepsId,
@@ -1534,20 +1759,16 @@ window.__ModuleLoader__.load({
         dirty ? h('p', { className: 'dsh-am-note', role: 'status' }, t('state.unsaved')) : null,
         busy !== null ? h('p', { className: 'dsh-am-note', role: 'status' }, t(`busy.${busy}`)) : null,
         notice !== '' ? h('p', { className: 'dsh-am-notice', role: 'status' }, t(notice)) : null,
-        h(StatusView, { status, t }))) : null)
+        h(StatusView, { status, effectiveLimits: hostState?.effectiveLimits, t }))) : null)
     }
 
     function AdvisorDialogHost({ store, directories, fallbackT }) {
       const request = useStore(store)
       if (request === null) return null
-      let directory = null
-      try {
-        directory = directories?.directoryFor(request.sessionId)
-      } catch { /* AdvisorOptions renders a catalog error instead of crashing. */ }
       return h(AdvisorOptions, {
         key: request.sessionId,
         sessionId: request.sessionId,
-        directory,
+        directories,
         fallbackT,
         forceExpanded: true,
         hideTrigger: true,
@@ -1559,7 +1780,6 @@ window.__ModuleLoader__.load({
       inject: ['slots', 'locale'],
       apply(ctx) {
         const fallbackT = ctx.locale.bind(NS)
-        const directories = ctx.get('modelDirectories')
         const dialogStore = createStore()
         ctx.effect(() => () => { dialogStore.set(null) }, 'advisor-mode: dialog store')
         const LocalizedAdvisorOptions = props => h(AdvisorOptions, { ...props, fallbackT })
@@ -1569,30 +1789,28 @@ window.__ModuleLoader__.load({
           name: 'tool.call.toolview', key: 'advisor', locale: NS,
           inject: (sessionId) => ({ sessionId }),
         }, LocalizedAdvisorToolRow))
-        ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay', id: 'advisor-mode.dialog', locale: NS,
-        }, () => h(AdvisorDialogHost, { store: dialogStore, directories, fallbackT })))
-        ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
-          name: 'conversation.input.model.options',
-          id: 'advisor-mode',
-          order: 20,
-          locale: NS,
-          inject: (sessionId) => {
-            try {
-              return {
-                sessionId,
-                directory: directories?.directoryFor(sessionId),
-                onOpenDialog: (id) => { dialogStore.set({ sessionId: id }) },
-              }
-            } catch {
-              return {
-                sessionId,
-                directory: null,
-                onOpenDialog: (id) => { dialogStore.set({ sessionId: id }) },
-              }
-            }
-          },
-        }, LocalizedAdvisorOptions))
+        /*
+         * The model directory service exists only once the Client is connected
+         * to the Host, so it must be waited for instead of read once here: on
+         * a cold start the read returns nothing and the catalog never loads.
+         */
+        ctx.inject(['slots', 'modelDirectories'], (scope) => {
+          const directories = scope.modelDirectories
+          scope.slots.inject('shell.overlay', () => scope.slots.register({
+            name: 'shell.overlay', id: 'advisor-mode.dialog', locale: NS,
+          }, () => h(AdvisorDialogHost, { store: dialogStore, directories, fallbackT })))
+          scope.slots.inject('conversation.input.model.options', () => scope.slots.register({
+            name: 'conversation.input.model.options',
+            id: 'advisor-mode',
+            order: 20,
+            locale: NS,
+            inject: (sessionId) => ({
+              sessionId,
+              directories,
+              onOpenDialog: (id) => { dialogStore.set({ sessionId: id }) },
+            }),
+          }, LocalizedAdvisorOptions))
+        })
       },
     }
   },

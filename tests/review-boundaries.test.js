@@ -31,9 +31,16 @@ test('metadata resolution shares the review deadline', async () => {
   ctx.llm.resolveModelInfo = (_p, _m, signal) => new Promise((_, reject) => {
     signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
   })
-  await assert.rejects(executeAdvisorReview({
-    ctx, agent: fakeAgent('s', { messages: textMessages() }), selection, config: baseConfig({ timeoutMs: 15 }), kind: 'final',
-  }), /exceeded 15 ms/u)
+  // AbortSignal.timeout() is unref'd: keep the test event loop alive while the
+  // fake lookup waits for the deadline, or the runner cancels the test.
+  const keepAlive = setTimeout(() => {}, 5000)
+  try {
+    await assert.rejects(executeAdvisorReview({
+      ctx, agent: fakeAgent('s', { messages: textMessages() }), selection, config: baseConfig({ timeoutMs: 15 }), kind: 'final',
+    }), /exceeded 15 ms/u)
+  } finally {
+    clearTimeout(keepAlive)
+  }
 })
 
 test('a hanging stream is cut by the same deadline', async () => {
@@ -43,9 +50,14 @@ test('a hanging stream is cut by the same deadline', async () => {
       else signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
     })
   })())
-  await assert.rejects(executeAdvisorReview({
-    ctx, agent: fakeAgent('s', { messages: textMessages() }), selection, config: baseConfig({ timeoutMs: 15 }), kind: 'progress',
-  }), /exceeded 15 ms/u)
+  const keepAlive = setTimeout(() => {}, 5000)
+  try {
+    await assert.rejects(executeAdvisorReview({
+      ctx, agent: fakeAgent('s', { messages: textMessages() }), selection, config: baseConfig({ timeoutMs: 15 }), kind: 'progress',
+    }), /exceeded 15 ms/u)
+  } finally {
+    clearTimeout(keepAlive)
+  }
 })
 
 test('caller cancellation propagates and is not reported as a timeout', async () => {
@@ -121,7 +133,7 @@ test('request archive exposes prompts and a bounded snapshot preview', async () 
     inputModalities: ['text'],
   })
   const result = await executeAdvisorReview({
-    ctx, agent: fakeAgent('s', { messages }), selection, config: baseConfig(), kind: 'on-demand',
+    ctx, agent: fakeAgent('s', { messages }), selection, config: baseConfig({ maxSnapshotChars: 250000, maxMessageChars: 0, archivePreviewChars: 120000 }), kind: 'on-demand',
     onRequest: request => { archived = request },
   })
   assert.match(archived.system, /read-only advisor/u)
@@ -160,7 +172,7 @@ test('a cut stream never earns a clean NO_CONCERNS verdict', async () => {
   }
 })
 
-test('max-tokens drops unsafe tool calls and keeps both truncation notices', async () => {
+test('max-tokens drops unsafe tool calls and keeps the output-limit notice', async () => {
   const agent = fakeAgent('s', { messages: textMessages() })
   const long = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ')
   const ctx = ctxWith(() => (async function* () {
@@ -172,19 +184,20 @@ test('max-tokens drops unsafe tool calls and keeps both truncation notices', asy
   const result = await executeAdvisorReview({
     ctx, agent, selection, config: baseConfig(), kind: 'on-demand',
   })
-  assert.match(result.text, /truncated to 300 words/u)
+  assert.equal(result.text.startsWith(long), true)
+  assert.equal(/truncated to 300 words/u.test(result.text), false)
   assert.match(result.text, /output limit/u)
   assert.equal(/pwsh/u.test(result.text), false)
 })
 
-test('advice is bounded to 300 words and usage is attributed to the advisor route', async () => {
+test('long advice is preserved in full and usage is attributed to the advisor route', async () => {
   const long = Array.from({ length: 400 }, (_, i) => `word${i}`).join(' ')
   const ctx = ctxWith(() => chunks(long, { kind: 'stop' }, [{ type: 'usage', usage: { inputTokens: 111, outputTokens: 222 } }]))
   const result = await executeAdvisorReview({
     ctx, agent: fakeAgent('s', { messages: textMessages() }), selection, config: baseConfig(), kind: 'on-demand',
   })
-  assert.equal(result.text.split(/\s+/u).length, 306) // 300 words + six-token truncation marker
-  assert.match(result.text, /truncated to 300 words/u)
+  assert.equal(result.text, long) // no word-count truncation
+  assert.equal(/truncated to 300 words/u.test(result.text), false)
   assert.deepEqual(result.usage, { inputTokens: 111, outputTokens: 222 })
   assert.equal(result.provider, 'p')
   assert.equal(result.model, 'm')

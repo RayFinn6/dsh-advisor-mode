@@ -6,7 +6,7 @@ import { Service } from '@deepseek-ai/cordis'
 function config() {
   return {
     provider: '', model: '', reasoningEffort: '', mode: 'on-demand', reviewEverySteps: 10,
-    maxOutputTokens: 4096, timeoutMs: 300000, maxSnapshotChars: 3000000,
+    maxOutputTokens: 4096, timeoutMs: 300000, maxSnapshotChars: 60000,
   }
 }
 
@@ -20,7 +20,7 @@ test('host state endpoint returns disabled defaults for a live DSH session', asy
     logger: { warn: message => { warnings.push(message) } },
   }
   const service = new AdvisorModeService(ctx, config())
-  service.domain = { table: () => ({ get: () => undefined }) }
+  service.domain = { table: () => ({ get: () => undefined, entries: () => [][Symbol.iterator]() }) }
   service.progress = { stateOf: () => ({ steps: 0, turns: 0 }) }
   const response = await service.handle(new Request('https://host.local/api/advisor-mode/state', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId: 'session-1' }),
@@ -36,7 +36,7 @@ test('host state endpoint returns disabled defaults for a live DSH session', asy
 
 test('inbox admission interrupts an in-flight review before the next model step', async () => {
   const listeners = new Map()
-  const table = { get: () => undefined, put: async () => {}, delete: async () => {} }
+  const table = { get: () => undefined, put: async () => {}, delete: async () => {}, entries: () => [][Symbol.iterator](), deleteMany: async () => 0 }
   const ctx = {
     reflect: { provide: () => {} },
     agents: { get: () => undefined, list: () => [] },
@@ -65,7 +65,7 @@ test('inbox admission interrupts an in-flight review before the next model step'
 
 test('capability lookup reads model metadata without persisting a selection', async () => {
   let writes = 0
-  const table = { get: () => undefined, put: async () => { writes += 1 }, delete: async () => {} }
+  const table = { get: () => undefined, put: async () => { writes += 1 }, delete: async () => {}, entries: () => [][Symbol.iterator]() }
   const ctx = {
     reflect: { provide: () => {} },
     agents: { get: () => undefined },

@@ -69,7 +69,7 @@ test('model inspection uses configured context and validates live reasoning sele
   const { ctx } = fakeContext('unused')
   const inspected = await inspectSelection(ctx, selection)
   assert.equal(inspected.capabilities.contextWindow, 777777)
-  assert.equal(inspected.maxSnapshotChars, 1555554)
+  assert.equal(inspected.maxSnapshotChars, 250000)
   assert.deepEqual(inspected.capabilities.reasoning.efforts.map(effort => effort.id), ['low', 'high'])
   await assert.rejects(inspectSelection(ctx, { ...selection, reasoningEffort: 'extreme' }), /does not support/u)
 })
@@ -112,10 +112,17 @@ test('deadline also covers exact-model metadata resolution', async () => {
     if (signal?.aborted) reject(signal.reason)
     else signal?.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
   })
-  await assert.rejects(executeAdvisorReview({
-    ctx, agent: fakeAgent(), selection, kind: 'final',
-    config: { maxSnapshotChars: 3000000, maxOutputTokens: 4096, timeoutMs: 10 },
-  }), /exceeded 10 ms/u)
+  // AbortSignal.timeout() is unref'd: without a ref'd timer the test process'
+  // event loop drains while the fake lookup waits, cancelling the test.
+  const keepAlive = setTimeout(() => {}, 5000)
+  try {
+    await assert.rejects(executeAdvisorReview({
+      ctx, agent: fakeAgent(), selection, kind: 'final',
+      config: { maxSnapshotChars: 3000000, maxOutputTokens: 4096, timeoutMs: 10 },
+    }), /exceeded 10 ms/u)
+  } finally {
+    clearTimeout(keepAlive)
+  }
 })
 
 test('image blocks are attached only when the exact route advertises image input', async () => {

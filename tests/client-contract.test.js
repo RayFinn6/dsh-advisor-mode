@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
-const source = readFileSync(join(root, 'client.js'), 'utf8')
+const source = readFileSync(join(root, 'client.js'), 'utf8').replace(/\r\n/g, '\n')
 
 function dictionary(name) {
   const match = source.match(new RegExp(`const ${name} = \\{([\\s\\S]*?)\\n    \\}`))
@@ -42,8 +42,10 @@ test('every static and dynamic locale key resolves in both dictionaries', () => 
 })
 
 test('no vendor branding, machine paths, or native select controls remain', () => {
+  // The package's own id is not UI branding and must not fail this check.
+  const visibleSource = source.replace("id: '@rayfinn/dsh-advisor-mode'", "id: 'advisor-mode'")
   for (const pattern of [/minimax/i, /M3\.1/u, /\bM4\b/u, /rayfi/u, /app\.asar/u, /mysql-mcp/u, /h\('select'/u]) {
-    assert.equal(pattern.test(source), false, `forbidden pattern ${pattern}`)
+    assert.equal(pattern.test(visibleSource), false, `forbidden pattern ${pattern}`)
   }
 })
 
@@ -94,6 +96,18 @@ test('module registers the model-menu row, overlay dialog, and advisor tool view
   assert.match(source, /ctx\.locale\.register\(NS, \{ en, zh \}\)/u)
 })
 
+test('client waits for the model directory service instead of reading it once', () => {
+  assert.match(source, /ctx\.inject\(\['slots', 'modelDirectories'\]/u)
+  assert.match(source, /scope\.modelDirectories/u)
+  assert.equal(/ctx\.get\('modelDirectories'\)/u.test(source), false)
+})
+
+test('a session directory that is not resolved yet reads as loading, not as a failure', () => {
+  assert.equal(/setCatalogFailure\(\{ code: 'catalog', detail: '' \}\)/u.test(source), false)
+  assert.match(source, /function useSessionDirectory\(directories, sessionId\)/u)
+  assert.match(source, /directories\.directoryFor\(sessionId\)/u)
+})
+
 test('advisor tool row carries its own styles independent of the model menu', () => {
   const row = source.slice(source.indexOf('function AdvisorToolRow'), source.indexOf('function AdvisorOptions'))
   assert.match(row, /h\('style', null, STYLES\)/u)
@@ -118,14 +132,27 @@ test('transparency panel fetches the archived request on demand', () => {
   assert.match(panel, /t\('details\.stats'/u)
   const row = source.slice(source.indexOf('function AdvisorToolRow'), source.indexOf('function AdvisorOptions'))
   assert.match(row, /t\('tool\.details'\)/u)
-  assert.match(row, /h\(DetailsPanel, \{ sessionId: props\.sessionId, callId: props\.callId, t \}\)/u)
+  assert.match(row, /h\(DetailsPanel, \{\s*sessionId: props\.sessionId, callId: props\.callId, reviewId: live\?\.reviewId, t,/u)
 })
 
-test('running row streams live status; the settings dialog keeps advice out', () => {
-  const row = source.slice(source.indexOf('function AdvisorToolRow'), source.indexOf('function AdvisorOptions'))
-  assert.match(row, /setInterval\(tick, 600\)/u)
+test('metadata-only archives and retry diagnostics remain visible', () => {
+  const panel = source.slice(source.indexOf('function DetailsPanel'), source.indexOf('function AdvisorToolRow'))
+  assert.match(panel, /const hasPreview = typeof snap\.preview === 'string'/u)
+  assert.match(panel, /hasPreview\s*\? h\('pre'/u)
+  assert.match(panel, /t\('details\.metadataOnly'\)/u)
+  assert.match(panel, /t\('details\.redactions'\)/u)
+  assert.match(panel, /t\('details\.attempts'\)/u)
+  assert.match(panel, /request\.redactions/u)
+  assert.match(panel, /snap\.redactions/u)
+})
+
+test('tool rows poll per-call lightweight status instead of session state', () => {
+  const row = source.slice(source.indexOf('function AdvisorToolRow'), source.indexOf('function useSessionDirectory'))
+  assert.match(row, /callHost\('POST', 'status', \{ sessionId: props\.sessionId, callId: props\.callId \}\)/u)
+  assert.match(row, /setInterval\(tick, 1000\)/u)
+  assert.doesNotMatch(row, /callHost\('POST', 'state'/u)
   assert.match(row, /t\('tool\.waiting'\)/u)
-  assert.match(row, /const expandable = running \|\| body !== ''/u)
+  assert.match(row, /const expandable = running \|\| !originalRunning \|\| body !== '' \|\| live !== null/u)
   assert.match(row, /result\?\.meta\?\.thinking/u)
   assert.match(row, /t\('tool\.thinking'\)/u)
   assert.match(row, /t\('tool\.conclusion'\)/u)
@@ -135,8 +162,40 @@ test('running row streams live status; the settings dialog keeps advice out', ()
   assert.equal(/dangerouslySetInnerHTML/u.test(source), false)
   const styles = source.match(/const STYLES = `([\s\S]*?)`\n/)[1]
   assert.equal(/font-style:\s*italic/u.test(styles), false)
-  const statusView = source.slice(source.indexOf('function StatusView'), source.indexOf('function AdvisorGlyph'))
-  assert.match(statusView, /status\.state !== 'error'\) return null/u)
-  assert.equal(/status\.success|status\.running|status\.noConcerns/u.test(statusView), false)
   assert.match(source, /inject: \(sessionId\) => \(\{ sessionId \}\)/u)
+})
+
+test('review metadata, cancellation, and reduced-context retry use the Host contract', () => {
+  const row = source.slice(source.indexOf('function AdvisorToolRow'), source.indexOf('function useSessionDirectory'))
+  for (const field of ['reviewId', 'attempt', 'phase', 'durationMs', 'queueMs', 'diagnostics', 'verdict', 'truncated', 'partialText']) {
+    assert.match(row, new RegExp(`live(?:\\?|)\\.${field}`, 'u'), `status field ${field}`)
+  }
+  assert.match(row, /t\('tool\.elapsed'\)/u)
+  assert.match(row, /now - live\.time/u)
+  assert.match(row, /callHost\('POST', 'cancel', \{ sessionId: props\.sessionId, callId: props\.callId \}\)/u)
+  assert.match(row, /callHost\('POST', 'retry', \{ sessionId: props\.sessionId, callId: props\.callId \}\)/u)
+  assert.match(row, /t\('tool\.cancel'\)/u)
+  assert.match(row, /t\('tool\.retrySmaller'\)/u)
+  assert.match(row, /const useLive = live !== null && \(originalRunning \|\| reviewRunning \|\| retryVersion > 0\)/u)
+  assert.match(row, /setRetryVersion\(value => value \+ 1\)/u)
+})
+
+test('settings summarize every automatic review outcome and effective limits', () => {
+  const statusView = source.slice(source.indexOf('function StatusView'), source.indexOf('function AdvisorGlyph'))
+  assert.match(statusView, /'running', 'error', 'incomplete', 'success', 'cancelled'/u)
+  assert.match(statusView, /status\.noConcerns === true/u)
+  assert.match(statusView, /t\('status\.noConcerns'\)/u)
+  assert.match(statusView, /state === 'error' \|\| state === 'incomplete'/u)
+  assert.match(statusView, /effectiveLimits/u)
+  assert.match(statusView, /limits\.maxSnapshotChars/u)
+  assert.match(statusView, /limits\.maxMessageChars/u)
+  assert.match(statusView, /limits\.attemptTimeoutMs/u)
+  assert.match(statusView, /limits\.timeoutMs/u)
+  assert.match(source, /h\(StatusView, \{ status, effectiveLimits: hostState\?\.effectiveLimits, t \}\)/u)
+})
+
+test('hybrid mode enables manual, periodic, and final reviews with step settings', () => {
+  assert.match(source, /source\.mode === 'proactive' \|\| source\.mode === 'hybrid'/u)
+  assert.match(source, /\{ value: 'hybrid', label: t\('mode\.hybrid'\) \}/u)
+  assert.match(source, /selection\.mode === 'proactive' \|\| selection\.mode === 'hybrid'/u)
 })

@@ -5,7 +5,10 @@ import AdvisorModeService from '../index.js'
 export function baseConfig(overrides = {}) {
   return {
     provider: '', model: '', reasoningEffort: '', mode: 'on-demand', reviewEverySteps: 10,
-    maxOutputTokens: 4096, timeoutMs: 300000, maxSnapshotChars: 3000000,
+    maxOutputTokens: 4096, timeoutMs: 300000, attemptTimeoutMs: 300000, maxAttempts: 1,
+    maxSnapshotChars: 60000, hardMaxSnapshotChars: 250000, maxMessageChars: 12000,
+    archivePreview: true, archivePreviewChars: 30000, archiveRetentionPerSession: 20,
+    finalFailurePolicy: 'warn',
     ...overrides,
   }
 }
@@ -67,7 +70,16 @@ export async function makeService({
     return {
       get: id => records.get(keyOf(id)),
       put: async (id, value) => { writes.push({ id, value }); records.set(keyOf(id), value) },
-      delete: async id => { writes.push({ id, deleted: true }); records.delete(keyOf(id)) },
+      delete: async id => { writes.push({ id, deleted: true }); return records.delete(keyOf(id)) },
+      deleteMany: async ids => {
+        let count = 0
+        for (const id of ids) { if (records.delete(keyOf(id))) count++; writes.push({ id, deleted: true }) }
+        return count
+      },
+      entries: () => [...records.entries()].filter(([id]) => name === 'sessions' ? !id.includes(':') : id.startsWith(`${name}:`))
+        .map(([id, value]) => [name === 'sessions' ? id : id.slice(name.length + 1), value])[Symbol.iterator](),
+      keys: function () { return [...this.entries()].map(([id]) => id)[Symbol.iterator]() },
+      get size() { return [...this.entries()].length },
     }
   }
   const domain = { table: name => tableFor(name), close: async () => {} }

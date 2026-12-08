@@ -45,6 +45,69 @@ test('one oversized latest message is explicitly clipped within budget', () => {
   assert.match(result.text, /explicitly omitted|explicitlyTruncated/iu)
 })
 
+test('default redaction covers credentials without mutating source evidence', () => {
+  const secretText = [
+    'password=hunter2',
+    'API_TOKEN=token-value',
+    'Authorization: Bearer bearer-value',
+    'postgres://dbuser:dbpass@example.test/app',
+    'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJVadQssw5c',
+    '-----BEGIN PRIVATE KEY-----\nprivate-key-material\n-----END PRIVATE KEY-----',
+    'PUBLIC_SETTING=visible',
+  ].join('\n')
+  const message = textMessage('user', secretText, 'user')
+  const result = buildAdvisorSnapshot([message], 20000)
+  assert.ok(result.redactions >= 6)
+  assert.equal(JSON.parse(result.text).redactions, result.redactions)
+  assert.equal(result.lastMessageId, null)
+  for (const secret of ['hunter2', 'token-value', 'bearer-value', 'dbuser:dbpass', 'eyJhbGciOiJIUzI1NiJ9', 'private-key-material']) {
+    assert.doesNotMatch(result.text, new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&'), 'u'))
+  }
+  assert.match(result.text, /PUBLIC_SETTING=visible/u)
+  assert.match(result.text, /REDACTED/u)
+  assert.equal(message.content[0].text, secretText)
+})
+
+test('object tool arguments redact sensitive properties and preserve safe evidence', () => {
+  const result = buildAdvisorSnapshot([{
+    role: 'assistant', source: { kind: 'model' },
+    content: [{ type: 'tool-call', id: 'call-object', name: 'request', arguments: { url: 'https://example.test', apiKey: 'object-secret', nested: { password: 'nested-secret' } } }],
+  }], 20000)
+  const args = result.messages[0].content[0].arguments
+  assert.equal(args.url, 'https://example.test')
+  assert.equal(args.apiKey, '[REDACTED]')
+  assert.equal(args.nested.password, '[REDACTED]')
+  assert.equal(result.messages[0].content[0].id, 'call-object')
+  assert.equal(result.redactions, 2)
+  assert.doesNotMatch(result.text, /object-secret|nested-secret/u)
+})
+
+test('message and tool provenance survive simplification', () => {
+  const result = buildAdvisorSnapshot([
+    {
+      role: 'assistant', id: 'message-1', turn: 3, step: 8,
+      source: { kind: 'model', callId: 'source-call', provider: 'provider-name' },
+      content: [{ type: 'tool-call', id: 'call-1', toolCallId: 'tool-call-1', name: 'pwsh', arguments: '{"command":"ls"}' }],
+    },
+    {
+      role: 'tool', id: 'message-2', toolCallId: 'tool-call-1', isError: true,
+      source: { kind: 'tool', callId: 'source-call' }, content: [{ type: 'text', text: 'failed' }],
+    },
+  ], 20000)
+  const [call, tool] = result.messages
+  assert.equal(call.id, 'message-1')
+  assert.equal(call.turn, 3)
+  assert.equal(call.step, 8)
+  assert.equal(call.source.provider, 'provider-name')
+  assert.equal(call.source.callId, 'source-call')
+  assert.equal(call.content[0].id, 'call-1')
+  assert.equal(call.content[0].toolCallId, 'tool-call-1')
+  assert.equal(tool.toolCallId, 'tool-call-1')
+  assert.equal(tool.isError, true)
+  assert.equal(tool.source.callId, 'source-call')
+  assert.equal(result.lastMessageId, 'message-2')
+})
+
 test('image references are deduplicated and capped without embedding bytes', () => {
   const image = id => ({
     type: 'image',

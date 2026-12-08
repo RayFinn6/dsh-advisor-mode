@@ -32,7 +32,7 @@ test('running status carries live partial output for the transcript row', async 
   const deadline = Date.now() + 2000
   let running
   while (Date.now() < deadline) {
-    running = h.service.statuses.get('s1')
+    running = h.service.latestStatus('s1')
     if (running?.state === 'running' && running.text === 'Check tests.') break
     await new Promise(resolve => setTimeout(resolve, 5))
   }
@@ -42,7 +42,7 @@ test('running status carries live partial output for the transcript row', async 
   release()
   const result = await pending
   assert.equal(result.text, 'Check tests.')
-  assert.equal(h.service.statuses.get('s1').state, 'success')
+  assert.equal(h.service.latestStatus('s1').state, 'success')
 })
 
 test('init waits out an already-open domain during hot replacement', async () => {
@@ -256,8 +256,8 @@ test('a failing final review logs and releases the turn instead of trapping it',
   const agent = fakeAgent('s1', { messages: textMessages() })
   const h = await makeService({ agents: [agent], llmBehavior: 'error', config: baseConfig({ ...ROUTE, mode: 'proactive' }) })
   await h.emit('agent/turn-stopping', { agent, signal: new AbortController().signal })
-  assert.equal(agent.calls.steer.length, 0)
-  assert.ok(h.warnings.some(message => /final review failed/u.test(message)))
+  assert.equal(agent.calls.steer.length, 1)
+  assert.match(agent.calls.steer[0].content[0].text, /not advisor-certified/u)
 })
 
 test('a new human inbox message aborts an in-flight review immediately', async () => {
@@ -289,7 +289,7 @@ test('the on-demand prompt section appears only while the tool is visible', asyn
   const h = await makeService({ agents: [agent], config: baseConfig({ ...ROUTE, mode: 'on-demand' }) })
   const section = h.sections.get('advisor:on-demand')
   const context = { agent, scope: undefined, toolSet: undefined }
-  assert.match(section.text(context), /Call advisor\(\) with no arguments/u)
+  assert.match(section.text(context), /no-argument call remains valid/u)
   await h.post('select', { sessionId: 's1', patch: { mode: 'proactive' } })
   assert.equal(section.text(context), '')
 })
@@ -310,10 +310,13 @@ test('executing advisor() returns read-only advice with no tool schemas in the r
 test('registered routes cover exactly the documented surface', async () => {
   const h = await makeService({})
   assert.deepEqual([...h.routes.keys()].sort(), [
+    '/api/advisor-mode/cancel',
     '/api/advisor-mode/capabilities',
     '/api/advisor-mode/default',
     '/api/advisor-mode/request',
+    '/api/advisor-mode/retry',
     '/api/advisor-mode/select',
     '/api/advisor-mode/state',
+    '/api/advisor-mode/status',
   ])
 })
