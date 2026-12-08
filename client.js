@@ -6,7 +6,7 @@
  * is imported and no DOM outside this slot is created or modified.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-advisor-mode',
+  id: '@rayfinn/dsh-advisor-mode',
   factory(require) {
     const React = require('react')
     const h = React.createElement

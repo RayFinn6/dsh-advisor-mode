@@ -1,6 +1,6 @@
 - insert:
     - id: advisor-mode
-      name: 'dsh-advisor-mode'
+      name: '@rayfinn/dsh-advisor-mode'
       config:
         provider: ''
         model: ''
